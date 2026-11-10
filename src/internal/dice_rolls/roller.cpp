@@ -15,7 +15,7 @@ Roller::Roller() : Roller(std::make_shared<PcgEngine>()) {
 }
 
 Roller::Roller(std::shared_ptr<IRandomEngine> engine)
-    : engine_(std::move(engine)) {
+    : engine_(engine) {
 }
 
 Roller::~Roller() = default;

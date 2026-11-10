@@ -24,14 +24,14 @@ class Roller;
 namespace simulator {
 
 struct SimulationResults {
-  config::SimulationMode mode = config::SimulationMode::WaveScaling;
+  config::SimulationMode mode = config::SimulationMode::Scaling;
   int num_simulations = 0;
 
   std::vector<int> max_waves_cleared;
 
-  double average  = 0.0;
-  int    min_wave = 0;
-  int    max_wave = 0;
+  double average = 0.0;
+  int min_wave = 0;
+  int max_wave = 0;
 
   std::map<int, int> wave_distribution;
 
@@ -42,17 +42,20 @@ class Simulator {
  public:
   Simulator(std::unique_ptr<factory::IFactory> entity_factory,
             std::shared_ptr<dice_rolls::Roller> roller,
-            config::SimulationMode mode = config::SimulationMode::WaveScaling,
+            config::SimulationMode mode = config::SimulationMode::Scaling,
             int max_waves = 75);
 
   SimulationResults Run(int num_simulations,
                         unsigned int num_threads = 0) const;
 
  private:
-  bool RunWave(int wave, std::shared_ptr<dice_rolls::Roller> roller) const;
+  bool RunWave(int wave,
+               std::vector<std::unique_ptr<entities::IEntity>>& player_side,
+               std::shared_ptr<dice_rolls::Roller> roller) const;
 
-  int RunOnce(std::shared_ptr<dice_rolls::Roller> roller) const;
-  int RunOnceEndurance(std::shared_ptr<dice_rolls::Roller> roller) const;
+  int RunScaling(std::shared_ptr<dice_rolls::Roller> roller) const;
+  int RunEndurance(std::shared_ptr<dice_rolls::Roller> roller) const;
+  int RunEnduranceScaling(std::shared_ptr<dice_rolls::Roller> roller) const;
 
   std::unique_ptr<factory::IFactory> entity_factory_;
   std::shared_ptr<dice_rolls::Roller> roller_;

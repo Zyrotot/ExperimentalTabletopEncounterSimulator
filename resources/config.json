@@ -1,5 +1,5 @@
 {
-  "simulation_mode": "wave_scaling",
+  "simulation_mode": "scaling",
   "num_simulations": 1000,
   "max_waves": 75,
   "player_file": "character.json",

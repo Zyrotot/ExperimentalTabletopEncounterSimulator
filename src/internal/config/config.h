@@ -13,12 +13,13 @@ namespace ettes {
 namespace config {
 
 enum class SimulationMode {
-  WaveScaling,
+  Scaling,
   Endurance,
+  EnduranceScaling,
 };
 
 struct Config {
-  SimulationMode simulation_mode = SimulationMode::WaveScaling;
+  SimulationMode simulation_mode = SimulationMode::Scaling;
   int num_simulations = 1;
   int max_waves = 75;
   std::string player_file = "character.json";

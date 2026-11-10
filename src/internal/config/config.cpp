@@ -18,7 +18,7 @@ template <>
 struct glz::meta<ettes::config::SimulationMode> {
   using enum ettes::config::SimulationMode;
   static constexpr auto value =
-      glz::enumerate("wave_scaling", WaveScaling, "endurance", Endurance);
+      glz::enumerate("scaling", Scaling, "endurance", Endurance, "endurance_scaling", EnduranceScaling);
 };
 
 namespace ettes {

@@ -34,18 +34,27 @@ void SimulationResults::Print() const {
   std::cout
       << "\n============================================================\n";
   std::cout << "  Simulation Results";
-  if (endurance) {
-    std::cout << "  [Endurance]";
-  } else {
-    std::cout << "  [Wave Scaling]";
+  switch (mode) {
+    case config::SimulationMode::Endurance:
+      std::cout << "  [Endurance]";
+      break;
+    case config::SimulationMode::Scaling:
+      std::cout << "  [Scaling]";
+      break;
+    case config::SimulationMode::EnduranceScaling:
+      std::cout << "  [Endurance Scaling]";
+      break;
   }
   std::cout << "\n";
   std::cout << "============================================================\n";
   std::cout << "  Runs          : " << num_simulations << "\n";
   std::cout << std::fixed << std::setprecision(2);
-  std::cout << "  Avg " << unit << std::string(10 - unit.size(), ' ') << ": " << average << "\n";
-  std::cout << "  Min " << unit << std::string(10 - unit.size(), ' ') << ": " << min_wave << "\n";
-  std::cout << "  Max " << unit << std::string(10 - unit.size(), ' ') << ": " << max_wave << "\n";
+  std::cout << "  Avg " << unit << std::string(10 - unit.size(), ' ') << ": "
+            << average << "\n";
+  std::cout << "  Min " << unit << std::string(10 - unit.size(), ' ') << ": "
+            << min_wave << "\n";
+  std::cout << "  Max " << unit << std::string(10 - unit.size(), ' ') << ": "
+            << max_wave << "\n";
   std::cout << "\n  Distribution (" << unit << " -> number of runs):\n";
   std::cout << "  ----------------------------------------------------------\n";
   for (const auto& [wave, count] : wave_distribution) {
@@ -61,10 +70,9 @@ void SimulationResults::Print() const {
 
 Simulator::Simulator(std::unique_ptr<factory::IFactory> entity_factory,
                      std::shared_ptr<dice_rolls::Roller> roller,
-                     config::SimulationMode mode,
-                     int max_waves)
+                     config::SimulationMode mode, int max_waves)
     : entity_factory_(std::move(entity_factory)),
-      roller_(std::move(roller)),
+      roller_(roller),
       mode_(mode),
       max_waves_(max_waves > 0 ? max_waves : kDefaultMaxWaves),
       logger_(logging::LogManager::GetLogger("simulator")) {
@@ -76,6 +84,7 @@ SimulationResults Simulator::Run(int num_simulations,
     num_threads = std::max(
         1u, static_cast<unsigned int>(std::thread::hardware_concurrency()));
   }
+
   num_threads =
       std::min(num_threads, static_cast<unsigned int>(num_simulations));
 
@@ -88,21 +97,25 @@ SimulationResults Simulator::Run(int num_simulations,
   for (unsigned int t = 0; t < num_threads; ++t) {
     const int count = base + (static_cast<int>(t) < remainder ? 1 : 0);
 
-    futures.emplace_back(
-        std::async(std::launch::async, [this, count]() {
-          auto local_roller = std::make_shared<dice_rolls::Roller>();
-          std::vector<int> results;
-          results.reserve(static_cast<std::size_t>(count));
+    futures.emplace_back(std::async(std::launch::async, [this, count]() {
+      std::vector<int> results;
+      results.reserve(static_cast<std::size_t>(count));
 
-          for (int sim = 0; sim < count; ++sim) {
-            if (mode_ == config::SimulationMode::Endurance) {
-              results.push_back(RunOnceEndurance(local_roller));
-            } else {
-              results.push_back(RunOnce(local_roller));
-            }
-          }
-          return results;
-        }));
+      for (int sim = 0; sim < count; ++sim) {
+        switch (mode_) {
+          case config::SimulationMode::Endurance:
+            results.push_back(RunEndurance(roller_));
+            break;
+          case config::SimulationMode::Scaling:
+            results.push_back(RunScaling(roller_));
+            break;
+          case config::SimulationMode::EnduranceScaling:
+            results.push_back(RunEnduranceScaling(roller_));
+            break;
+        }
+      }
+      return results;
+    }));
   }
 
   SimulationResults results;
@@ -127,10 +140,9 @@ SimulationResults Simulator::Run(int num_simulations,
   return results;
 }
 
-bool Simulator::RunWave(int wave,
-                        std::shared_ptr<dice_rolls::Roller> roller) const {
-  auto player = entity_factory_->CreatePlayer();
-
+bool Simulator::RunWave(
+    int wave, std::vector<std::unique_ptr<entities::IEntity>>& player_side,
+    std::shared_ptr<dice_rolls::Roller> roller) const {
   std::vector<std::unique_ptr<entities::IEntity>> enemies;
   enemies.reserve(static_cast<std::size_t>(wave));
   for (int i = 0; i < wave; ++i) {
@@ -139,21 +151,26 @@ bool Simulator::RunWave(int wave,
 
   engine::CombatEngine combat_engine(roller);
 
-  std::vector<std::unique_ptr<entities::IEntity>> player_side;
-  player_side.push_back(std::move(player));
   engine::Encounter encounter(std::move(player_side), std::move(enemies));
   engine::Director director(&encounter, &combat_engine);
 
   director.RunEncounter();
 
-  return encounter.HasLivingEntitiesOnSideA();
+  bool side_a_alive = encounter.HasLivingEntitiesOnSideA();
+
+  player_side = encounter.ReleaseSideA();
+
+  return side_a_alive;
 }
 
-int Simulator::RunOnce(std::shared_ptr<dice_rolls::Roller> roller) const {
+int Simulator::RunScaling(std::shared_ptr<dice_rolls::Roller> roller) const {
   int waves_cleared = 0;
 
   for (int wave = 1; wave <= max_waves_; ++wave) {
-    if (RunWave(wave, roller)) {
+    std::vector<std::unique_ptr<entities::IEntity>> player_side;
+    player_side.push_back(entity_factory_->CreatePlayer());
+
+    if (RunWave(wave, player_side, roller)) {
       waves_cleared = wave;
       if (wave == max_waves_) {
         logger_->Info("Wave cap ({}) reached — character wins!", max_waves_);
@@ -169,31 +186,20 @@ int Simulator::RunOnce(std::shared_ptr<dice_rolls::Roller> roller) const {
   return waves_cleared;
 }
 
-int Simulator::RunOnceEndurance(
-    std::shared_ptr<dice_rolls::Roller> roller) const {
+int Simulator::RunEndurance(std::shared_ptr<dice_rolls::Roller> roller) const {
   int enemies_defeated = 0;
 
   std::vector<std::unique_ptr<entities::IEntity>> player_side;
   player_side.push_back(entity_factory_->CreatePlayer());
 
   for (int i = 1; i <= max_waves_; ++i) {
-    std::vector<std::unique_ptr<entities::IEntity>> enemy_side;
-    enemy_side.push_back(entity_factory_->CreateMonster());
-
-    engine::CombatEngine combat_engine(roller);
-    engine::Encounter encounter(std::move(player_side), std::move(enemy_side));
-    engine::Director director(&encounter, &combat_engine);
-
-    director.RunEncounter();
-
-    if (!encounter.HasLivingEntitiesOnSideA()) {
+    if (RunWave(1, player_side, roller)) {
+      enemies_defeated++;
+    } else {
       logger_->Info("Endurance: defeated {} enemies before falling.",
                     enemies_defeated);
       break;
     }
-
-    enemies_defeated++;
-    player_side = encounter.ReleaseSideA();
 
     if (enemies_defeated >= max_waves_) {
       logger_->Info("Endurance: cap ({}) reached!", max_waves_);
@@ -204,6 +210,34 @@ int Simulator::RunOnceEndurance(
   }
 
   return enemies_defeated;
+}
+
+int Simulator::RunEnduranceScaling(
+    std::shared_ptr<dice_rolls::Roller> roller) const {
+  int waves_cleared = 0;
+
+  std::vector<std::unique_ptr<entities::IEntity>> player_side;
+  player_side.push_back(entity_factory_->CreatePlayer());
+
+  for (int i = 1; i <= max_waves_; ++i) {
+    if (RunWave(i, player_side, roller)) {
+      waves_cleared++;
+    } else {
+      logger_->Info(
+          "Endurance scaling: defeated {} waves continuously before falling.",
+          waves_cleared);
+      break;
+    }
+
+    if (waves_cleared >= max_waves_) {
+      logger_->Info("Endurance scaling: cap ({}) reached!", max_waves_);
+      break;
+    }
+
+    logger_->Debug("Endurance scaling: wave {} defeated.", waves_cleared);
+  }
+
+  return waves_cleared;
 }
 
 }  // namespace simulator

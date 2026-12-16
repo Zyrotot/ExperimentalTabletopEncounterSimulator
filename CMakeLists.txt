@@ -13,8 +13,10 @@ option(ENABLE_ASAN     "Enable AddressSanitizer and UndefinedBehaviorSanitizer" 
 option(ENABLE_TSAN     "Enable ThreadSanitizer"                                 OFF)
 
 # ── External Dependencies ────────────────────────────────────────────────────
-add_subdirectory(external/json)   # Glaze (header-only, provides glaze::glaze)
-add_subdirectory(external/spdlog) # spdlog (thread-safe logging)
+include(cmake/CPM.cmake)
+
+CPMAddPackage("gh:stephenberry/glaze@9.1.0")
+CPMAddPackage("gh:gabime/spdlog@1.17.0")
 
 find_package(Threads REQUIRED)
 
@@ -60,7 +62,8 @@ endif()
 
 # ── Tests ────────────────────────────────────────────────────────────────────
 if(BUILD_TESTS OR ENABLE_COVERAGE)
+    CPMAddPackage("gh:google/googletest@1.18.0")
+
     enable_testing()
-    add_subdirectory(external/googletest)
     add_subdirectory(tests)
 endif()

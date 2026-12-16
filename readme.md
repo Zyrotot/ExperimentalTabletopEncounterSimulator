@@ -33,12 +33,6 @@ sudo apt install -y \
   clangd
 ```
 
-### Update submodules
-
-```bash
-git submodule update --init --recursive
-```
-
 ## Quick Start
 
 Run the simulator:
